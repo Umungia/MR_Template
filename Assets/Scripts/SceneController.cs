@@ -19,10 +19,11 @@ public class SceneController : MonoBehaviour
 
     private ARPlaneManager _planeManager;
     private ARAnchorManager _anchorManager;
+    private ARBoundingBoxManager _boundingBoxManager;
     private ARAnchor removedAnchorValue;
 
     private List<ARAnchor> _anchors = new();
-    private bool _isVisible = true;
+    private int _visualizationMode = 0;
     private int _numPlanesAddedOccurred = 0;
 
     void Start()
@@ -38,9 +39,15 @@ public class SceneController : MonoBehaviour
         {
             Debug.LogError("-> Can't find 'ARAnchorManager' :(");
         }
+        _boundingBoxManager = GetComponent<ARBoundingBoxManager>();
+        if(_boundingBoxManager is null)
+        {
+            Debug.LogError("-> Can't find 'BoundingBoxManager' :(");
+        }
 
         _togglePlanesAction.action.performed += OnTogglePlanesAction;
         _planeManager.trackablesChanged.AddListener(OnPlanesChanged);
+        _boundingBoxManager.trackablesChanged.AddListener(OnBoxesChanged);
         _anchorManager.trackablesChanged.AddListener(OnAnchorsChanged);
         _rightActivateAction.action.performed += OnRightActivateAction;
         _leftActivateAction.action.performed += OnLeftActivateAction;
@@ -117,37 +124,65 @@ public class SceneController : MonoBehaviour
 
     private void OnTogglePlanesAction(InputAction.CallbackContext obj) //Changes the visibility of the planes
     {
-        _isVisible = !_isVisible;
-        float fillAlpha = _isVisible ? 0.3f : 0f;
-        float lineAlpha = _isVisible ? 1.0f : 0f;
+        _visualizationMode = (_visualizationMode + 1) % 3;
+        SetVisualization(_visualizationMode);
+    }
 
-        Debug.Log("-> OnTogglePlanesAction() - trackables.count: " + _planeManager.trackables.count);
-
-        foreach (var plane in _planeManager.trackables)
+    private void SetVisualization(int mode)
+    {
+      switch (mode)
         {
-            SetPlaneAlpha(plane, fillAlpha, lineAlpha);
+          case 0: //Show AR Planes
+                SetPlanesVisibility(true);
+                SetBoundingBoxesVisibility(false);
+                break;
+          case 1: //Show Bounding Boxes
+                SetPlanesVisibility(false);
+                SetBoundingBoxesVisibility(true);
+                break;
+          case 2: //No Trackables Visualization
+                SetPlanesVisibility(false);
+                SetBoundingBoxesVisibility(false);
+                break;
         }
     }
 
-    private void SetPlaneAlpha(ARPlane plane, float fillAlpha, float lineAlpha) //Changes the alpha value of the planes
+    private void SetPlanesVisibility(bool isVisible)
     {
-        var meshRenderer = plane.GetComponentInChildren<MeshRenderer>();
-        var lineRenderer = plane.GetComponentInChildren<LineRenderer>();
+        float fillAlpha = isVisible ? 0.3f : 0f;
+        float lineAlpha = isVisible ? 1.0f : 0f;
+        foreach (var plane in _planeManager.trackables)
+        {
+            SetTrackableAlpha(plane, fillAlpha, lineAlpha);
+        }
+    }
+
+    private void SetBoundingBoxesVisibility(bool isVisible)
+    {
+        float fillAlpha = isVisible ? 0.3f : 0f;
+        float lineAlpha = isVisible ? 1.0f : 0f;
+        foreach (var box in _boundingBoxManager.trackables)
+        {
+            SetTrackableAlpha(box, fillAlpha, lineAlpha);
+        }
+    }
+
+    private void SetTrackableAlpha(ARTrackable trackable, float fillAlpha, float lineAlpha)
+    {
+        MeshRenderer meshRenderer = trackable.GetComponentInChildren<MeshRenderer>();
 
         if (meshRenderer != null)
         {
-            Color color = meshRenderer.material.HasProperty("_BaseColor") ?
-                          meshRenderer.material.GetColor("_BaseColor") :
-                          meshRenderer.material.color;
-
+            Color color = meshRenderer.material.color;
             color.a = fillAlpha;
-
-            if (meshRenderer.material.HasProperty("_BaseColor"))
-                meshRenderer.material.SetColor("_BaseColor", color);
-            else
-                meshRenderer.material.color = color; 
+            meshRenderer.material.color = color;
+        }
+        else
+        {
+            Debug.Log("-> Can't find 'meshRenderer' - on :" + trackable.trackableId);
         }
 
+        LineRenderer lineRenderer = trackable.GetComponentInChildren<LineRenderer>();
         if (lineRenderer != null)
         {
             Color startColor = lineRenderer.startColor;
@@ -160,7 +195,7 @@ public class SceneController : MonoBehaviour
             lineRenderer.endColor = endColor;
         }
     }
-
+    
     private void OnPlanesChanged(ARTrackablesChangedEventArgs<ARPlane> args)
     {
         if (args.added.Count > 0)
@@ -169,25 +204,49 @@ public class SceneController : MonoBehaviour
 
             foreach (var plane in _planeManager.trackables)
             {
-                PrintPlaneLabel(plane);
+               // PrintTrackableInfo(plane);
             }
 
-            Debug.Log("-> Number of planes : " + _planeManager.trackables.count);
-            Debug.Log("-> Num Planes Added Occurrer: " + _numPlanesAddedOccurred);
+            //    Debug.Log("-> Number of planes : " + _planeManager.trackables.count);
+            //   Debug.Log("-> Num Planes Added Occurrer: " + _numPlanesAddedOccurred);
+            SetVisualization(_visualizationMode);
         }
     }
 
-    private void PrintPlaneLabel(ARPlane plane)
+    private void OnBoxesChanged(ARTrackablesChangedEventArgs<ARBoundingBox> args)
     {
-        string label = plane.classifications.ToString();
-        string log = $"Plane ID: {plane.trackableId}, Label: {label}";
-    }
+        if (args.added.Count > 0)
+        {
 
+            foreach (var box in _boundingBoxManager.trackables)
+            {
+                PrintTrackableInfo(box);
+            }
+
+            Debug.Log("-> OnBoxesChanged() - Num boxes : " + _boundingBoxManager.trackables.count + ", _visualizationMode: " + _visualizationMode);
+            SetVisualization(_visualizationMode);
+        }
+    }
+    private void PrintTrackableInfo(ARTrackable trackable)
+    {
+        string classif = "";
+        if(trackable is ARPlane plane)
+        {
+            classif = plane.classifications.ToString();
+        }
+        else if (trackable is ARBoundingBox boundingBox)
+        {
+            classif = boundingBox.classifications.ToString();
+        }
+        string log = $"ID: {trackable.trackableId}, ClassIf: {classif}";
+        Debug.Log(log);
+    }
     private void OnDestroy()
     {
         Debug.Log("-> SceneController::OnDestroy()");
         _togglePlanesAction.action.performed -= OnTogglePlanesAction;
         _planeManager.trackablesChanged.RemoveListener(OnPlanesChanged);
+        _boundingBoxManager.trackablesChanged.RemoveListener(OnBoxesChanged);
         _anchorManager.trackablesChanged.RemoveListener(OnAnchorsChanged);
         _rightActivateAction.action.performed -= OnRightActivateAction;
         _leftActivateAction.action.performed -= OnLeftActivateAction;
